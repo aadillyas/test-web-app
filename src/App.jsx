@@ -342,8 +342,53 @@ async function extractTextFromPdf(file) {
   return lines.join('\n')
 }
 
+async function normalizeImageForOcr(file) {
+  const imageUrl = URL.createObjectURL(file)
+
+  try {
+    const image = await new Promise((resolve, reject) => {
+      const nextImage = new Image()
+
+      nextImage.onload = () => resolve(nextImage)
+      nextImage.onerror = () => {
+        reject(new Error('The uploaded image could not be opened in the browser.'))
+      }
+      nextImage.src = imageUrl
+    })
+    const canvas = document.createElement('canvas')
+    const context = canvas.getContext('2d')
+
+    if (!context) {
+      throw new Error('The browser could not prepare the receipt image for OCR.')
+    }
+
+    canvas.width = image.naturalWidth || image.width
+    canvas.height = image.naturalHeight || image.height
+    context.drawImage(image, 0, 0, canvas.width, canvas.height)
+
+    return await new Promise((resolve, reject) => {
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) {
+            reject(new Error('The receipt image could not be converted for OCR.'))
+
+            return
+          }
+
+          resolve(blob)
+        },
+        'image/png',
+        1,
+      )
+    })
+  } finally {
+    URL.revokeObjectURL(imageUrl)
+  }
+}
+
 async function extractTextFromImage(file, onProgress) {
   const { default: Tesseract } = await import('tesseract.js')
+  const normalizedImage = await normalizeImageForOcr(file)
   const worker = await Tesseract.createWorker('eng', undefined, {
     logger: (message) => {
       onProgress({
@@ -354,7 +399,7 @@ async function extractTextFromImage(file, onProgress) {
   })
 
   try {
-    const result = await worker.recognize(file)
+    const result = await worker.recognize(normalizedImage)
 
     return result.data.text ?? ''
   } finally {
@@ -482,6 +527,10 @@ function getReceiptSource(file) {
 
 function getReceiptImportErrorMessage(error) {
   if (error instanceof Error && error.message) {
+    if (/parse/i.test(error.message)) {
+      return 'The receipt image format could not be parsed for OCR. Try a screenshot, a clearer photo, or the PDF e-bill.'
+    }
+
     return error.message
   }
 
