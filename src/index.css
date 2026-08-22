@@ -1,17 +1,26 @@
 :root {
-  --text: #5f6472;
-  --text-h: #121826;
-  --text-muted: #6b7280;
-  --bg: #f3f4f8;
-  --panel: rgba(255, 255, 255, 0.88);
-  --item-bg: #ffffff;
-  --input-bg: #ffffff;
-  --border: rgba(15, 23, 42, 0.1);
-  --accent: #5b47ff;
+  --text: #576074;
+  --text-h: #152033;
+  --text-muted: #677286;
+  --text-dim: #8b94a5;
+  --bg: #eef2f9;
+  --surface: rgba(255, 255, 255, 0.82);
+  --surface-strong: rgba(255, 255, 255, 0.96);
+  --border: rgba(18, 32, 51, 0.1);
+  --track: rgba(91, 71, 255, 0.12);
+  --accent: #4f46e5;
+  --accent-strong: #7c3aed;
+  --accent-shadow: rgba(79, 70, 229, 0.24) 0 18px 36px -20px;
   --button-text: #f8faff;
+  --success: #0f766e;
+  --success-soft: rgba(15, 118, 110, 0.12);
+  --warning: #b45309;
+  --warning-soft: rgba(180, 83, 9, 0.12);
+  --danger: #be123c;
+  --danger-soft: rgba(190, 18, 60, 0.12);
   --shadow:
-    rgba(91, 71, 255, 0.12) 0 24px 60px -32px,
-    rgba(15, 23, 42, 0.18) 0 18px 40px -24px;
+    rgba(79, 70, 229, 0.12) 0 24px 64px -34px,
+    rgba(15, 23, 42, 0.16) 0 16px 36px -24px;
 
   --sans: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --heading: Inter, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -29,16 +38,25 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --text: #b4bac8;
+    --text: #b2bfd3;
     --text-h: #f8fafc;
     --text-muted: #98a2b3;
-    --bg: #090d18;
-    --panel: rgba(11, 18, 32, 0.82);
-    --item-bg: rgba(15, 23, 42, 0.88);
-    --input-bg: rgba(15, 23, 42, 0.92);
-    --border: rgba(148, 163, 184, 0.18);
+    --text-dim: #8390a5;
+    --bg: #070c16;
+    --surface: rgba(10, 18, 33, 0.78);
+    --surface-strong: rgba(12, 21, 39, 0.96);
+    --border: rgba(148, 163, 184, 0.16);
+    --track: rgba(129, 140, 248, 0.16);
     --accent: #8b7bff;
+    --accent-strong: #a855f7;
+    --accent-shadow: rgba(139, 123, 255, 0.24) 0 18px 36px -22px;
     --button-text: #f8faff;
+    --success: #5eead4;
+    --success-soft: rgba(45, 212, 191, 0.12);
+    --warning: #fbbf24;
+    --warning-soft: rgba(251, 191, 36, 0.14);
+    --danger: #fb7185;
+    --danger-soft: rgba(251, 113, 133, 0.14);
     --shadow:
       rgba(0, 0, 0, 0.42) 0 24px 60px -28px,
       rgba(0, 0, 0, 0.3) 0 20px 32px -24px;
@@ -53,7 +71,8 @@ body {
   margin: 0;
   min-width: 320px;
   background:
-    radial-gradient(circle at top, rgba(91, 71, 255, 0.14), transparent 40%),
+    radial-gradient(circle at top, rgba(79, 70, 229, 0.18), transparent 34%),
+    radial-gradient(circle at right, rgba(124, 58, 237, 0.1), transparent 24%),
     var(--bg);
 }
 
@@ -75,13 +94,21 @@ p {
   margin: 0;
 }
 
+h2,
+h3 {
+  margin: 0;
+  font-weight: 650;
+  color: var(--text-h);
+}
+
 button,
 input {
   font: inherit;
   color: inherit;
 }
 
-input {
+input,
+select {
   appearance: none;
 }
 

@@ -1,6 +1,6 @@
 # test-web-app
 
-Small frontend-only React + Vite todo app used to prove the local -> GitHub -> Vercel workflow.
+Small frontend-only React + Vite grocery and meal tracker used to prove the local -> GitHub -> Vercel workflow.
 
 ## Scripts
 
@@ -10,5 +10,7 @@ Small frontend-only React + Vite todo app used to prove the local -> GitHub -> V
 
 ## Notes
 
-- Todos are stored in `localStorage` under `test-web-app.todos`
+- Weekly app state is stored in `localStorage` under `test-web-app.kitchen-planner`
+- You can add groceries, save reusable meal templates, log meals, and generate a stock-up list
+- Starting a new week clears groceries and meal history but keeps saved templates
 - Current deployment target is Vercel only
