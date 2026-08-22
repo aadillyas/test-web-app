@@ -3,6 +3,64 @@ import './App.css'
 
 const STORAGE_KEY = 'test-web-app.kitchen-planner'
 const DEFAULT_UNIT = 'items'
+const RECEIPT_UNIT_PATTERN =
+  /(kg|g|gram|grams|l|lt|ltr|litre|litres|ml|pack|packs|bottle|bottles|tin|tins|loaf|loaves|tray|trays)/i
+const RECEIPT_NOISE_PATTERNS = [
+  /^total\b/i,
+  /^sub\s*total\b/i,
+  /^vat\b/i,
+  /^tax\b/i,
+  /^change\b/i,
+  /^payment\b/i,
+  /^balance\b/i,
+  /^cash\b/i,
+  /^card\b/i,
+  /^receipt\b/i,
+  /^thank\s+you\b/i,
+  /^date\b/i,
+  /^time\b/i,
+  /^store\b/i,
+  /^tel\b/i,
+  /^operator\b/i,
+  /^auth\b/i,
+  /^ref\b/i,
+  /^aid\b/i,
+  /^approved\b/i,
+  /^savings?\b/i,
+  /^discount\b/i,
+  /^item\s+count\b/i,
+  /^transaction\b/i,
+  /^invoice\b/i,
+  /^order\b/i,
+]
+const UNIT_ALIASES = {
+  bottle: 'bottles',
+  bottles: 'bottles',
+  ea: DEFAULT_UNIT,
+  each: DEFAULT_UNIT,
+  g: 'g',
+  gram: 'g',
+  grams: 'g',
+  items: DEFAULT_UNIT,
+  item: DEFAULT_UNIT,
+  kg: 'kg',
+  l: 'l',
+  litre: 'l',
+  litres: 'l',
+  loaf: 'loaves',
+  loaves: 'loaves',
+  lt: 'l',
+  ltr: 'l',
+  ml: 'ml',
+  pack: 'packs',
+  packs: 'packs',
+  pcs: DEFAULT_UNIT,
+  pc: DEFAULT_UNIT,
+  tin: 'tins',
+  tins: 'tins',
+  tray: 'trays',
+  trays: 'trays',
+}
 
 function createId() {
   return globalThis.crypto?.randomUUID?.() ?? `id-${Date.now()}-${Math.random()}`
@@ -17,6 +75,19 @@ function createEmptyState() {
   }
 }
 
+function createEmptyImportState() {
+  return {
+    error: '',
+    fileName: '',
+    progressLabel: '',
+    progressValue: 0,
+    rawText: '',
+    source: '',
+    status: 'idle',
+    suggestions: [],
+  }
+}
+
 function cleanText(value) {
   return value.trim().replace(/\s+/g, ' ')
 }
@@ -26,9 +97,9 @@ function normalizeText(value) {
 }
 
 function normalizeUnit(value) {
-  const unit = cleanText(value)
+  const unit = cleanText(value).toLowerCase()
 
-  return unit ? unit.toLowerCase() : DEFAULT_UNIT
+  return UNIT_ALIASES[unit] ?? (unit || DEFAULT_UNIT)
 }
 
 function sortByName(items) {
@@ -38,7 +109,9 @@ function sortByName(items) {
 function formatQuantity(value) {
   const roundedValue = Math.round(value * 100) / 100
 
-  return Number.isInteger(roundedValue) ? `${roundedValue}` : `${roundedValue}`.replace(/0+$/, '').replace(/\.$/, '')
+  return Number.isInteger(roundedValue)
+    ? `${roundedValue}`
+    : `${roundedValue}`.replace(/0+$/, '').replace(/\.$/, '')
 }
 
 function formatDate(value) {
@@ -96,11 +169,204 @@ function createIngredientDraft() {
   }
 }
 
+function parseNumber(value) {
+  return Number.parseFloat(`${value}`.replace(',', '.'))
+}
+
+function humanizeReceiptName(value) {
+  const cleanedValue = cleanText(value.replace(/[^A-Za-z0-9\s&'/-]/g, ' '))
+
+  if (!cleanedValue) {
+    return ''
+  }
+
+  if (cleanedValue === cleanedValue.toUpperCase()) {
+    return cleanedValue
+      .toLowerCase()
+      .replace(/\b\w/g, (character) => character.toUpperCase())
+  }
+
+  return cleanedValue
+}
+
+function stripTrailingPrice(value) {
+  return cleanText(
+    value
+      .replace(/\s+(?:GBP|EUR|USD)$/i, '')
+      .replace(/\s+(?:£|\$|€)?-?\d+[.,]\d{2}[a-z]?$/i, '')
+      .replace(/\s+[A-Z]$/i, ''),
+  )
+}
+
+function looksLikeReceiptNoise(value) {
+  if (value.length < 3) {
+    return true
+  }
+
+  if (!/[A-Za-z]/.test(value)) {
+    return true
+  }
+
+  if (/^[\d\s.,:/#*()%+-]+$/.test(value)) {
+    return true
+  }
+
+  return RECEIPT_NOISE_PATTERNS.some((pattern) => pattern.test(value))
+}
+
+function parseReceiptLine(value) {
+  let workingValue = stripTrailingPrice(cleanText(value))
+
+  if (!workingValue || looksLikeReceiptNoise(workingValue)) {
+    return null
+  }
+
+  let quantity = 1
+  let unit = DEFAULT_UNIT
+  let name = workingValue
+
+  const leadingMultiplierMatch = workingValue.match(/^([0-9]+(?:[.,][0-9]+)?)\s*[xX]\s*(.+)$/)
+  const trailingMultiplierMatch = workingValue.match(/^(.+?)\s+([0-9]+(?:[.,][0-9]+)?)\s*[xX]$/)
+  const leadingMeasuredMatch = workingValue.match(
+    new RegExp(`^([0-9]+(?:[.,][0-9]+)?)\\s*${RECEIPT_UNIT_PATTERN.source}\\s+(.+)$`, 'i'),
+  )
+  const trailingMeasuredMatch = workingValue.match(
+    new RegExp(`^(.+?)\\s+([0-9]+(?:[.,][0-9]+)?)\\s*${RECEIPT_UNIT_PATTERN.source}$`, 'i'),
+  )
+
+  if (leadingMultiplierMatch) {
+    quantity = parseNumber(leadingMultiplierMatch[1])
+    name = leadingMultiplierMatch[2]
+  } else if (trailingMultiplierMatch) {
+    quantity = parseNumber(trailingMultiplierMatch[2])
+    name = trailingMultiplierMatch[1]
+  } else if (leadingMeasuredMatch) {
+    quantity = parseNumber(leadingMeasuredMatch[1])
+    unit = normalizeUnit(leadingMeasuredMatch[2])
+    name = leadingMeasuredMatch[3]
+  } else if (trailingMeasuredMatch) {
+    quantity = parseNumber(trailingMeasuredMatch[2])
+    unit = normalizeUnit(trailingMeasuredMatch[3])
+    name = trailingMeasuredMatch[1]
+  }
+
+  const humanizedName = humanizeReceiptName(name)
+
+  if (!humanizedName || !Number.isFinite(quantity) || quantity <= 0) {
+    return null
+  }
+
+  return {
+    id: createId(),
+    name: humanizedName,
+    quantity,
+    unit: normalizeUnit(unit),
+  }
+}
+
+function createReceiptSuggestions(rawText) {
+  const mergedItems = new Map()
+  const lines = rawText.split(/\r?\n/).map(cleanText).filter(Boolean)
+
+  for (const line of lines) {
+    const parsedItem = parseReceiptLine(line)
+
+    if (!parsedItem) {
+      continue
+    }
+
+    const key = `${normalizeText(parsedItem.name)}::${normalizeUnit(parsedItem.unit)}`
+    const existingItem = mergedItems.get(key)
+
+    if (!existingItem) {
+      mergedItems.set(key, parsedItem)
+      continue
+    }
+
+    mergedItems.set(key, {
+      ...existingItem,
+      quantity: existingItem.quantity + parsedItem.quantity,
+    })
+  }
+
+  return sortByName([...mergedItems.values()])
+}
+
+async function extractTextFromPdf(file) {
+  const [{ getDocument, GlobalWorkerOptions }, pdfWorkerModule] = await Promise.all([
+    import('pdfjs-dist/legacy/build/pdf.mjs'),
+    import('pdfjs-dist/legacy/build/pdf.worker.mjs?url'),
+  ])
+
+  GlobalWorkerOptions.workerSrc = pdfWorkerModule.default
+
+  const pdfData = new Uint8Array(await file.arrayBuffer())
+  const pdfDocument = await getDocument({ data: pdfData }).promise
+  const lines = []
+
+  for (let pageNumber = 1; pageNumber <= pdfDocument.numPages; pageNumber += 1) {
+    const page = await pdfDocument.getPage(pageNumber)
+    const textContent = await page.getTextContent()
+    const rows = new Map()
+
+    for (const item of textContent.items) {
+      if (!item.str || !cleanText(item.str)) {
+        continue
+      }
+
+      const yPosition = Math.round(item.transform[5])
+      const currentRow = rows.get(yPosition) ?? []
+
+      currentRow.push({
+        text: item.str,
+        xPosition: item.transform[4],
+      })
+      rows.set(yPosition, currentRow)
+    }
+
+    const pageLines = [...rows.entries()]
+      .sort((first, second) => second[0] - first[0])
+      .map(([, items]) =>
+        cleanText(
+          items
+            .sort((first, second) => first.xPosition - second.xPosition)
+            .map((item) => item.text)
+            .join(' '),
+        ),
+      )
+      .filter(Boolean)
+
+    lines.push(...pageLines)
+  }
+
+  return lines.join('\n')
+}
+
+async function extractTextFromImage(file, onProgress) {
+  const { default: Tesseract } = await import('tesseract.js')
+  const worker = await Tesseract.createWorker('eng', undefined, {
+    logger: (message) => {
+      onProgress({
+        progressLabel: cleanText(message.status.replace(/_/g, ' ')),
+        progressValue: Math.round((message.progress ?? 0) * 100),
+      })
+    },
+  })
+
+  try {
+    const result = await worker.recognize(file)
+
+    return result.data.text ?? ''
+  } finally {
+    await worker.terminate()
+  }
+}
+
 function mergePurchasedGrocery(groceries, draft) {
   const name = cleanText(draft.name)
   const normalizedName = normalizeText(draft.name)
   const unit = normalizeUnit(draft.unit)
-  const quantity = Number(draft.quantity)
+  const quantity = parseNumber(draft.quantity)
   const existingItem = groceries.find(
     (item) => item.normalizedName === normalizedName && item.unit === unit,
   )
@@ -135,7 +401,7 @@ function mergePurchasedGrocery(groceries, draft) {
 function applyIngredientUsage(groceries, ingredient) {
   const normalizedName = normalizeText(ingredient.name)
   const unit = normalizeUnit(ingredient.unit)
-  const quantity = Number(ingredient.quantity)
+  const quantity = parseNumber(ingredient.quantity)
   const existingItem = groceries.find(
     (item) => item.normalizedName === normalizedName && item.unit === unit,
   )
@@ -169,7 +435,7 @@ function applyIngredientUsage(groceries, ingredient) {
 function restoreIngredientUsage(groceries, ingredient) {
   const normalizedName = normalizeText(ingredient.name)
   const unit = normalizeUnit(ingredient.unit)
-  const quantity = Number(ingredient.quantity)
+  const quantity = parseNumber(ingredient.quantity)
   const existingItem = groceries.find(
     (item) => item.normalizedName === normalizedName && item.unit === unit,
   )
@@ -200,6 +466,28 @@ function restoreIngredientUsage(groceries, ingredient) {
   )
 }
 
+function getReceiptSource(file) {
+  const normalizedName = file.name.toLowerCase()
+
+  if (file.type === 'application/pdf' || normalizedName.endsWith('.pdf')) {
+    return 'pdf'
+  }
+
+  if (file.type.startsWith('image/')) {
+    return 'image'
+  }
+
+  return 'unsupported'
+}
+
+function getReceiptImportErrorMessage(error) {
+  if (error instanceof Error && error.message) {
+    return error.message
+  }
+
+  return 'The receipt could not be processed. Try a clearer photo or a PDF e-bill.'
+}
+
 function App() {
   const [appState, setAppState] = useState(loadAppState)
   const [groceryDraft, setGroceryDraft] = useState({
@@ -213,6 +501,8 @@ function App() {
     templateId: '',
     servings: '1',
   })
+  const [receiptImport, setReceiptImport] = useState(createEmptyImportState)
+  const [receiptTextDraft, setReceiptTextDraft] = useState('')
 
   const { groceries, templates, mealLog, weekStartedAt } = appState
 
@@ -255,7 +545,7 @@ function App() {
   function handleAddGrocery(event) {
     event.preventDefault()
 
-    const quantity = Number(groceryDraft.quantity)
+    const quantity = parseNumber(groceryDraft.quantity)
 
     if (!cleanText(groceryDraft.name) || !Number.isFinite(quantity) || quantity <= 0) {
       return
@@ -298,10 +588,12 @@ function App() {
     const validIngredients = ingredientDrafts
       .map((draft) => ({
         name: cleanText(draft.name),
-        quantity: Number(draft.quantity),
+        quantity: parseNumber(draft.quantity),
         unit: normalizeUnit(draft.unit),
       }))
-      .filter((ingredient) => ingredient.name && Number.isFinite(ingredient.quantity) && ingredient.quantity > 0)
+      .filter(
+        (ingredient) => ingredient.name && Number.isFinite(ingredient.quantity) && ingredient.quantity > 0,
+      )
 
     if (!cleanText(templateName) || validIngredients.length === 0) {
       return
@@ -344,7 +636,7 @@ function App() {
   function handleLogMeal(event) {
     event.preventDefault()
 
-    const servings = Number(mealDraft.servings)
+    const servings = parseNumber(mealDraft.servings)
     const selectedTemplate = templates.find((template) => template.id === mealDraft.templateId)
 
     if (!selectedTemplate || !Number.isFinite(servings) || servings <= 0) {
@@ -394,7 +686,11 @@ function App() {
   }
 
   function handleStartNewWeek() {
-    if (!window.confirm('Start a new week? This clears groceries and meal history but keeps your templates.')) {
+    if (
+      !window.confirm(
+        'Start a new week? This clears groceries and meal history but keeps your templates.',
+      )
+    ) {
       return
     }
 
@@ -404,6 +700,163 @@ function App() {
       groceries: [],
       mealLog: [],
     }))
+    setReceiptImport(createEmptyImportState())
+    setReceiptTextDraft('')
+  }
+
+  async function handleReceiptFileChange(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+
+    if (!file) {
+      return
+    }
+
+    const source = getReceiptSource(file)
+
+    if (source === 'unsupported') {
+      setReceiptImport({
+        ...createEmptyImportState(),
+        error: 'Upload a PDF e-bill or an image of the receipt.',
+        fileName: file.name,
+        status: 'error',
+      })
+
+      return
+    }
+
+    setReceiptImport({
+      ...createEmptyImportState(),
+      fileName: file.name,
+      progressLabel: source === 'pdf' ? 'Reading PDF text' : 'Preparing receipt scan',
+      source,
+      status: 'loading',
+    })
+
+    try {
+      const rawText =
+        source === 'pdf'
+          ? await extractTextFromPdf(file)
+          : await extractTextFromImage(file, ({ progressLabel, progressValue }) => {
+              setReceiptImport((currentState) => ({
+                ...currentState,
+                progressLabel,
+                progressValue,
+              }))
+            })
+      const suggestions = createReceiptSuggestions(rawText)
+
+      if (suggestions.length === 0) {
+        setReceiptImport({
+          ...createEmptyImportState(),
+          error: 'The receipt text was read, but no grocery lines stood out. Review the extracted text below.',
+          fileName: file.name,
+          rawText,
+          source,
+          status: 'error',
+        })
+
+        return
+      }
+
+      setReceiptImport({
+        ...createEmptyImportState(),
+        fileName: file.name,
+        rawText,
+        source,
+        status: 'ready',
+        suggestions,
+      })
+    } catch (error) {
+      setReceiptImport({
+        ...createEmptyImportState(),
+        error: getReceiptImportErrorMessage(error),
+        fileName: file.name,
+        source,
+        status: 'error',
+      })
+    }
+  }
+
+  function handleParseReceiptText(event) {
+    event.preventDefault()
+
+    const nextRawText = receiptTextDraft.trim()
+
+    if (!nextRawText) {
+      return
+    }
+
+    const suggestions = createReceiptSuggestions(nextRawText)
+
+    if (suggestions.length === 0) {
+      setReceiptImport({
+        ...createEmptyImportState(),
+        error: 'No likely grocery lines were found in the pasted bill text yet.',
+        fileName: 'Pasted receipt text',
+        rawText: nextRawText,
+        source: 'text',
+        status: 'error',
+      })
+
+      return
+    }
+
+    setReceiptImport({
+      ...createEmptyImportState(),
+      fileName: 'Pasted receipt text',
+      rawText: nextRawText,
+      source: 'text',
+      status: 'ready',
+      suggestions,
+    })
+  }
+
+  function handleReceiptSuggestionChange(id, field, value) {
+    setReceiptImport((currentState) => ({
+      ...currentState,
+      suggestions: currentState.suggestions.map((suggestion) =>
+        suggestion.id === id ? { ...suggestion, [field]: value } : suggestion,
+      ),
+    }))
+  }
+
+  function handleRemoveReceiptSuggestion(id) {
+    setReceiptImport((currentState) => ({
+      ...currentState,
+      suggestions: currentState.suggestions.filter((suggestion) => suggestion.id !== id),
+    }))
+  }
+
+  function handleImportReceiptSuggestions() {
+    const validSuggestions = receiptImport.suggestions
+      .map((suggestion) => ({
+        name: cleanText(suggestion.name),
+        quantity: parseNumber(suggestion.quantity),
+        unit: normalizeUnit(suggestion.unit),
+      }))
+      .filter(
+        (suggestion) => suggestion.name && Number.isFinite(suggestion.quantity) && suggestion.quantity > 0,
+      )
+
+    if (validSuggestions.length === 0) {
+      return
+    }
+
+    setAppState((currentState) => ({
+      ...currentState,
+      groceries: validSuggestions.reduce(
+        (nextGroceries, suggestion) => mergePurchasedGrocery(nextGroceries, suggestion),
+        currentState.groceries,
+      ),
+    }))
+    setReceiptImport(createEmptyImportState())
+    setReceiptTextDraft('')
+  }
+
+  function handleResetReceiptImport() {
+    setReceiptImport(createEmptyImportState())
+    setReceiptTextDraft('')
   }
 
   return (
@@ -414,8 +867,8 @@ function App() {
             <p className="eyebrow">Weekly kitchen tracker</p>
             <h1>Track what you bought, cooked, and need to top up.</h1>
             <p className="hero-copy">
-              Add groceries at the start of the week, save meal templates once, then log breakfast
-              and lunch as you make them.
+              Add groceries manually or pull them in from an e-bill or receipt scan, then save meal
+              templates once and log breakfast or lunch as you cook.
             </p>
           </div>
 
@@ -450,8 +903,152 @@ function App() {
                 <p className="section-kicker">Groceries</p>
                 <h2>This week&apos;s shop</h2>
               </div>
-              <p className="panel-note">Add the same item again if you do a midweek top-up.</p>
+              <p className="panel-note">Upload a receipt first, or still add a quick top-up manually.</p>
             </div>
+
+            <section className="receipt-import">
+              <div className="panel-heading panel-heading-stack">
+                <div>
+                  <p className="section-kicker">Receipt import</p>
+                  <h3>Scan a bill or upload an e-bill</h3>
+                </div>
+                <p className="panel-note">
+                  PDF e-bills are usually cleaner. Photo receipts may need one quick review pass.
+                </p>
+              </div>
+
+              <div className="import-methods">
+                <label className="upload-field">
+                  <span className="field-label">Upload PDF or image</span>
+                  <input
+                    type="file"
+                    accept="application/pdf,image/*"
+                    onChange={handleReceiptFileChange}
+                  />
+                </label>
+
+                <form className="paste-form" onSubmit={handleParseReceiptText}>
+                  <label>
+                    <span className="field-label">Paste receipt text</span>
+                    <textarea
+                      rows="5"
+                      value={receiptTextDraft}
+                      onChange={(event) => setReceiptTextDraft(event.target.value)}
+                      placeholder="Paste an e-bill email or copied receipt text here"
+                    />
+                  </label>
+
+                  <div className="import-actions">
+                    <button type="submit" className="secondary-button">
+                      Parse pasted text
+                    </button>
+                    <button type="button" className="icon-button" onClick={handleResetReceiptImport}>
+                      Clear import
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              {receiptImport.status === 'loading' ? (
+                <div className="import-banner">
+                  <strong>Processing {receiptImport.fileName || 'receipt'}...</strong>
+                  <p>
+                    {receiptImport.progressLabel || 'Working on the receipt text'}
+                    {receiptImport.progressValue > 0 ? ` (${receiptImport.progressValue}%)` : ''}
+                  </p>
+                </div>
+              ) : null}
+
+              {receiptImport.error ? (
+                <div className="import-banner import-banner-error">
+                  <strong>Import needs a review</strong>
+                  <p>{receiptImport.error}</p>
+                </div>
+              ) : null}
+
+              {receiptImport.suggestions.length > 0 ? (
+                <div className="receipt-review">
+                  <div className="receipt-review-header">
+                    <div>
+                      <p className="section-kicker">Review</p>
+                      <h3>
+                        {receiptImport.suggestions.length} items found from {receiptImport.fileName}
+                      </h3>
+                    </div>
+                    <div className="import-actions">
+                      <button
+                        type="button"
+                        className="primary-button"
+                        onClick={handleImportReceiptSuggestions}
+                      >
+                        Import groceries
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-button"
+                        onClick={handleResetReceiptImport}
+                      >
+                        Reset
+                      </button>
+                    </div>
+                  </div>
+
+                  <ul className="receipt-review-list">
+                    {receiptImport.suggestions.map((suggestion) => (
+                      <li key={suggestion.id} className="receipt-review-item">
+                        <div className="receipt-review-grid">
+                          <input
+                            type="text"
+                            value={suggestion.name}
+                            onChange={(event) =>
+                              handleReceiptSuggestionChange(suggestion.id, 'name', event.target.value)
+                            }
+                            placeholder="Item name"
+                          />
+                          <input
+                            type="number"
+                            min="0.25"
+                            step="0.25"
+                            inputMode="decimal"
+                            value={suggestion.quantity}
+                            onChange={(event) =>
+                              handleReceiptSuggestionChange(
+                                suggestion.id,
+                                'quantity',
+                                event.target.value,
+                              )
+                            }
+                            placeholder="1"
+                          />
+                          <input
+                            type="text"
+                            value={suggestion.unit}
+                            onChange={(event) =>
+                              handleReceiptSuggestionChange(suggestion.id, 'unit', event.target.value)
+                            }
+                            placeholder="items"
+                          />
+                          <button
+                            type="button"
+                            className="icon-button"
+                            onClick={() => handleRemoveReceiptSuggestion(suggestion.id)}
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+
+                  {receiptImport.rawText ? (
+                    <details className="raw-text-preview">
+                      <summary>Show extracted receipt text</summary>
+                      <pre>{receiptImport.rawText}</pre>
+                    </details>
+                  ) : null}
+                </div>
+              ) : null}
+            </section>
 
             <form className="form-grid form-grid-grocery" onSubmit={handleAddGrocery}>
               <label>
@@ -494,7 +1091,7 @@ function App() {
             {grocerySummaries.length === 0 ? (
               <div className="empty-state">
                 <h3>No groceries yet</h3>
-                <p>Start by adding the shop you brought home this weekend.</p>
+                <p>Import the weekend shop from a receipt, or add a few items manually to get started.</p>
               </div>
             ) : (
               <ul className="inventory-list">
@@ -566,11 +1163,7 @@ function App() {
               <div className="ingredient-block">
                 <div className="ingredient-header">
                   <span className="field-label">Ingredients</span>
-                  <button
-                    type="button"
-                    className="text-button"
-                    onClick={handleAddIngredientDraft}
-                  >
+                  <button type="button" className="text-button" onClick={handleAddIngredientDraft}>
                     Add ingredient
                   </button>
                 </div>
@@ -751,7 +1344,9 @@ function App() {
                 <p className="section-kicker">Next shop</p>
                 <h2>Stock-up summary</h2>
               </div>
-              <p className="panel-note">Suggestions are based on what you have used or run out of this week.</p>
+              <p className="panel-note">
+                Suggestions are based on what you have used or run out of this week.
+              </p>
             </div>
 
             {stockUpItems.length === 0 ? (

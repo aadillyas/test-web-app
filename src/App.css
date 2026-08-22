@@ -105,6 +105,18 @@
   gap: 14px;
 }
 
+textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--surface-strong);
+  color: var(--text-h);
+  font: inherit;
+  resize: vertical;
+}
+
 .form-grid-grocery {
   grid-template-columns: 1.8fr 0.8fr 0.8fr auto;
   align-items: end;
@@ -147,10 +159,15 @@ input::placeholder {
 }
 
 input:focus-visible,
+textarea:focus-visible,
 select:focus-visible,
 button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+textarea::placeholder {
+  color: var(--text-dim);
 }
 
 .primary-button,
@@ -202,6 +219,114 @@ button:focus-visible {
 .ingredient-block {
   display: grid;
   gap: 12px;
+}
+
+.receipt-import {
+  display: grid;
+  gap: 18px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background: var(--surface-strong);
+}
+
+.panel-heading-stack {
+  align-items: flex-start;
+}
+
+.import-methods {
+  display: grid;
+  grid-template-columns: minmax(260px, 0.9fr) minmax(0, 1.1fr);
+  gap: 16px;
+}
+
+.upload-field,
+.paste-form label {
+  display: grid;
+  gap: 8px;
+}
+
+.upload-field input[type='file'] {
+  padding: 14px;
+}
+
+.paste-form {
+  display: grid;
+  gap: 12px;
+}
+
+.import-actions,
+.receipt-review-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+}
+
+.import-banner {
+  padding: 16px 18px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: var(--track);
+  display: grid;
+  gap: 6px;
+}
+
+.import-banner strong {
+  color: var(--text-h);
+}
+
+.import-banner-error {
+  background: var(--danger-soft);
+  border-color: rgba(190, 18, 60, 0.2);
+}
+
+.receipt-review {
+  display: grid;
+  gap: 16px;
+}
+
+.receipt-review-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.receipt-review-item {
+  padding: 12px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.receipt-review-grid {
+  display: grid;
+  grid-template-columns: 1.6fr 0.7fr 0.7fr auto;
+  gap: 10px;
+  align-items: center;
+}
+
+.raw-text-preview {
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  background: var(--surface);
+  padding: 14px 16px;
+}
+
+.raw-text-preview summary {
+  cursor: pointer;
+  color: var(--text-h);
+  font-weight: 600;
+}
+
+.raw-text-preview pre {
+  margin: 12px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text-muted);
+  font: 0.92rem/1.5 var(--mono, ui-monospace, SFMono-Regular, monospace);
 }
 
 .ingredient-header,
@@ -323,6 +448,11 @@ button:focus-visible {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
+  .import-methods,
+  .receipt-review-grid {
+    grid-template-columns: 1fr;
+  }
+
   .panel-wide {
     grid-column: auto;
   }
@@ -354,6 +484,8 @@ button:focus-visible {
   }
 
   .panel-heading,
+  .receipt-review-header,
+  .import-actions,
   .ingredient-header,
   .inventory-main,
   .inventory-meta,
